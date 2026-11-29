@@ -1,6 +1,6 @@
 [package]
 name = "agy-decision-lab"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Gemini Decisions API (gemini-decision-1) subagent router, safety/stop hooks & stdio MCP server for Antigravity CLI (agy)"
 license = "MIT"
