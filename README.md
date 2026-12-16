@@ -1,6 +1,6 @@
 # agy-decision-lab (Rust)
 
-[Gemini Decisions API](https://aistudio.google.com/docs/decisions-api)의 전용 판별 모델인 [`gemini-decision-1`](https://aistudio.google.com/docs/models/gemini-decision-1)을 [Antigravity CLI(`agy`)](https://antigravity.google/docs/cli/reference) 워크플로우에 결합한 통합 패키지입니다:
+[Gemini Decisions API](https://aistudio.google.com/docs/decisions-api)의 전용 판별 모델인 [`gemini-decision-2`](https://aistudio.google.com/docs/models/gemini-decision-2)를 [Antigravity CLI(`agy`)](https://antigravity.google/docs/cli/reference) 워크플로우에 결합한 통합 패키지입니다:
 
 1. **네이티브 `decision` 플러그인 (`plugins/decision`)**: `PreToolUse` 무소음 안전 검문소(`always-proceed` 호환 `allow` 패스스루 + 파괴·유출 고위험 명령만 `force_ask`/`deny`) + `decision_lab` MCP 서버 + `decision-checklist` 스킬 통합
 2. **네이티브 `decision-stop` 플러그인 (`plugins/decision-stop`)**: 에이전트 작업 완료(`Stop`) 시 백그라운드 대기·읽기 전용 턴은 0ms 통과시키고 변경된 파일의 Git diff만 증분 스캔해 `critical`/`high` 체크리스트 위반을 검증하는 독립 플러그인
@@ -58,6 +58,14 @@ agy-decision-hook test-stop          # 현재 작업 트리의 git diff로 Stop 
 
 - **미설정(서버 기본값)**: 기존 정책을 쓰되, 고난도 작업을 `pro`로 올릴 때 부모가 이미 `pro` 모델보다 상위(예: Neon High 부모)면 `inherit`를 유지합니다(`preserve_parent_above_pro`).
 - **Hydrogen < Neon·Argon < Carbon 순서로 고정된 표**: 결정 모델이 고른 패밀리를 같은 패밀리 티어로 보냅니다(carbon→`pro`, neon·argon→`flash`, hydrogen→`flash_lite`). 코드를 쓰는 서브에이전트의 `flash_lite` 금지, Carbon 부모 강도 보존, 명시적 `pro` 강등 금지는 그대로입니다.
+
+## Gemini Decision 1 → 2 마이그레이션
+
+기본 모델은 `gemini-decision-2`입니다. 요청 스키마는 Decision 1과 같지만 응답 의미가 두 군데 달라서 다음과 같이 처리했습니다.
+
+- **`noul` 확률 범위 `0.01~0.99` → `0.0~1.0`**: 파서는 범위를 강제하지 않고 `0.0~1.0`을 그대로 받습니다. 규칙 임계값(기본 `0.72`, Stop 게이트 최소 `0.78`, 셸 게이트 `0.35`/`0.80`)은 숫자를 그대로 두었지만, 극단값(`0.004`, `0.997`)이 실제로 나오므로 실제 트래픽 라벨로 재튜닝하는 것을 권장합니다.
+- **`score` 확신도 `max(probabilities)` → spread-aware**: 확신도로 판정하는 곳(PreToolUse 명령 게이트, MCP `gate_shell_command`, 서브에이전트 라우터의 `complexity_confidence`)은 Decision 1과 같은 정의인 최고 단계 확률(`Answer::comparable_confidence()`)을 사용합니다. Decision 2가 반환한 spread-aware 원값은 `risk_spread_confidence`로 함께 노출되므로 재튜닝 시 참고할 수 있습니다.
+- **롤백**: `GEMINI_DECISION_MODEL=gemini-decision-1`로 되돌리면 이전 동작으로 즉시 복귀합니다. 두 모델은 같은 엔드포인트·스키마를 공유합니다.
 
 ## 보안 및 과금 분리 원칙
 

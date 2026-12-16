@@ -1,13 +1,13 @@
 ---
 name: subagent-routing
-description: Gemini Decision 1을 이용해 서브에이전트(invoke_subagent) 및 네이티브 스웜(swarm add) 스폰 시점에 최적 모델과 추론 강도를 자동 세팅하는 decision-subagent 플러그인 제어·튜닝·원복 가이드. 트리거 — '서브에이전트 라우터', '스웜 모델 자동 배정', 'subagent-off', '라우터 원복'.
+description: Gemini Decision 2를 이용해 서브에이전트(invoke_subagent) 및 네이티브 스웜(swarm add) 스폰 시점에 최적 모델과 추론 강도를 자동 세팅하는 decision-subagent 플러그인 제어·튜닝·원복 가이드. 트리거 — '서브에이전트 라우터', '스웜 모델 자동 배정', 'subagent-off', '라우터 원복'.
 ---
 
 # 서브에이전트·스웜 동적 모델 라우터 가이드 (`decision-subagent`)
 
 ## 1. 동작 원리 (프롬프트 캐시 100% 보존 + 추가 턴 0회)
 
-- `PreToolUse` 훅이 `invoke_subagent` 및 `swarm`(`action: "add"`) 호출 직전에 `Prompt` / `brief`를 읽어 `gemini-decision-1`(단일 패스 약 200~250ms)로 작업 티어와 추론 깊이를 판별한 뒤 `overwrite`로 모델 인자를 주입한다.
+- `PreToolUse` 훅이 `invoke_subagent` 및 `swarm`(`action: "add"`) 호출 직전에 `Prompt` / `brief`를 읽어 `gemini-decision-2`(단일 패스 120~170ms)로 작업 티어와 추론 깊이를 판별한 뒤 `overwrite`로 모델 인자를 주입한다.
 - **`swarm` (`action: "add"`)**: `gemini-4-hydrogen-{low,medium,high,xhigh}`, `gemini-4-neon-{low,medium,high,xhigh}`, `gemini-4-carbon-{low,medium,high}` Gemini 4 11단계 슬러그로 **모델과 추론 강도(`effort`)를 동시에 세팅**한다(`swarm_monitor`는 API 호출 없이 즉시 `gemini-4-hydrogen-low` 할당).
 - **`invoke_subagent`**: 스키마가 허용하는 `flash_lite` / `flash` / `pro` / `inherit` 4단계 티어로 매핑한다.
 

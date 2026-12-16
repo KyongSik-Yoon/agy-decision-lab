@@ -26,7 +26,7 @@ pub struct ExtraRuleInput {
     pub id: String,
     /// 긍정문 형태의 Yes/No 판별 질문 (예: "Does the diff modify database schema?")
     pub instructions: String,
-    /// 위반 판정 임계 확률 (기본값: 0.72, 유효 범위: 0.01~0.99)
+    /// 위반 판정 임계 확률 (기본값: 0.72, 유효 범위: 0.0~1.0)
     pub threshold: Option<f64>,
 }
 
@@ -38,7 +38,7 @@ pub struct ScanChecklistArgs {
     pub category: Option<String>,
     /// 기본 규칙 파일 경로 재정의 (생략 시 AGY_RULES_PATH 또는 ./rules/default_rules.yaml 사용)
     pub rules_path: Option<String>,
-    /// 전역 위반 임계 확률 재정의 (0.01~0.99)
+    /// 전역 위반 임계 확률 재정의 (0.0~1.0)
     pub threshold_override: Option<f64>,
     /// 호출 시 즉석에서 함께 검사할 추가 noul 질문 목록
     pub extra_checks: Option<Vec<ExtraRuleInput>>,
@@ -97,7 +97,7 @@ impl DecisionMcpServer {
 #[tool_router(server_handler)]
 impl DecisionMcpServer {
     #[tool(
-        description = "Scan a git diff, source file, or technical document against multiple security, safety, and engineering convention rules in a single Gemini Decision 1 pass (noul probabilities 0.01..0.99 + confidence)."
+        description = "Scan a git diff, source file, or technical document against multiple security, safety, and engineering convention rules in a single Gemini Decision 2 pass (noul probabilities 0..1 + confidence)."
     )]
     async fn scan_code_checklist(&self, Parameters(args): Parameters<ScanChecklistArgs>) -> String {
         match self.run_scan_checklist(args).await {
@@ -107,7 +107,7 @@ impl DecisionMcpServer {
     }
 
     #[tool(
-        description = "Evaluate a shell command or deployment script before execution using Gemini Decision 1 rubric scoring (score 0..3) and confidence gating. Returns ALLOW_AUTO, REQUIRE_HUMAN_CONFIRMATION, or BLOCK."
+        description = "Evaluate a shell command or deployment script before execution using Gemini Decision 2 rubric scoring (score 0..3) and confidence gating. Returns ALLOW_AUTO, REQUIRE_HUMAN_CONFIRMATION, or BLOCK."
     )]
     async fn gate_shell_command(&self, Parameters(args): Parameters<GateCommandArgs>) -> String {
         match self.run_gate_command(args).await {
@@ -300,12 +300,16 @@ impl DecisionMcpServer {
             .with_model(client.default_model());
         let outcome = client.decide(req).await?;
 
-        let (risk_score, risk_conf) = match outcome.response.answers.get("risk_score") {
-            Some(Answer::Score {
-                score, confidence, ..
-            }) => (*score, *confidence),
-            _ => (3.0, 0.0),
-        };
+        // Decision 2의 `score` confidence는 spread-aware 값이라 Decision 1과 의미가 다릅니다.
+        // 자동 실행 판정은 두 버전에서 같은 기준을 유지하도록 max(단계 확률)을 쓰고,
+        // API 원값은 감사·재튜닝용으로 함께 반환합니다.
+        let (risk_score, risk_conf, risk_spread_conf) =
+            match outcome.response.answers.get("risk_score") {
+                Some(ans @ Answer::Score { score, .. }) => {
+                    (*score, ans.comparable_confidence(), ans.confidence())
+                }
+                _ => (3.0, 0.0, 0.0),
+            };
         let destructive_prob = match outcome.response.answers.get("is_destructive") {
             Some(Answer::Noul { noul, .. }) => *noul,
             _ => 0.99,
@@ -334,6 +338,7 @@ impl DecisionMcpServer {
             "metrics": {
                 "risk_score": risk_score,
                 "risk_confidence": risk_conf,
+                "risk_spread_confidence": risk_spread_conf,
                 "destructive_probability": destructive_prob,
                 "secret_exposure_probability": secret_prob,
                 "min_confidence_threshold": min_confidence,

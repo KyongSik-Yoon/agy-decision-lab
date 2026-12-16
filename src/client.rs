@@ -145,7 +145,7 @@ mod tests {
         let client = DecisionClient::new(
             "AIzaSyDummySecretKey123",
             "https://example.invalid/v1beta/decisions",
-            "gemini-decision-1",
+            "gemini-decision-2",
             Duration::from_secs(5),
         )
         .unwrap();

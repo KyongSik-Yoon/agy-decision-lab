@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
-pub const DEFAULT_DECISION_MODEL: &str = "gemini-decision-1";
+pub const DEFAULT_DECISION_MODEL: &str = "gemini-decision-2";
 pub const DEFAULT_DECISIONS_ENDPOINT: &str =
     "https://generativelanguage.googleapis.com/v1beta/decisions";
 
@@ -77,7 +77,7 @@ pub struct NoulCriteria {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Question {
-    /// Yes/No 판별 (응답 확률 범위 0.01~0.99 + confidence)
+    /// Yes/No 판별 (응답 확률 범위 0.0~1.0 + confidence)
     Noul {
         instructions: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -186,7 +186,7 @@ pub fn validate_question_key(key: &str) -> Result<()> {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Answer {
     Noul {
-        /// Yes 확률 (0.01 ~ 0.99)
+        /// Yes 확률 (0.0 ~ 1.0, Decision 1은 0.01~0.99로 클리핑됨)
         noul: f64,
         confidence: f64,
     },
@@ -211,6 +211,26 @@ impl Answer {
             | Self::Choice { confidence, .. }
             | Self::Score { confidence, .. } => *confidence,
         }
+    }
+
+    /// `score` 응답에서 가장 높은 확률을 받은 단계의 확률 (Decision 1의 confidence 정의).
+    ///
+    /// `noul`/`choice` 응답에서는 `None`을 반환합니다.
+    pub fn top_level_probability(&self) -> Option<f64> {
+        match self {
+            Self::Score { probabilities, .. } => probabilities.values().copied().reduce(f64::max),
+            _ => None,
+        }
+    }
+
+    /// 모델 버전과 무관하게 같은 의미를 갖는 확신도.
+    ///
+    /// Decision 2의 `score` confidence는 최고 단계 확률이 아니라 "예측이 한 단계 또는 인접
+    /// 단계에 모일수록 1.0에 가까워지는" spread-aware 값이라 Decision 1과 직접 비교할 수
+    /// 없습니다. 확신도 게이트처럼 버전을 넘나들며 동일 기준을 유지해야 하는 곳에서는
+    /// `max(probabilities)`를 쓰는 이 값을 사용합니다.
+    pub fn comparable_confidence(&self) -> f64 {
+        self.top_level_probability().unwrap_or_else(|| self.confidence())
     }
 
     /// Score 응답에서 가장 높은 확률을 받은 단계 인덱스를 반환합니다.
@@ -291,7 +311,7 @@ mod tests {
         req.validate().expect("valid request");
 
         let json = serde_json::to_value(&req).expect("serialize");
-        assert_eq!(json["model"], "gemini-decision-1");
+        assert_eq!(json["model"], "gemini-decision-2");
         assert_eq!(json["questions"]["is_defect"]["type"], "noul");
         assert_eq!(json["questions"]["route_tier"]["type"], "choice");
         assert_eq!(json["questions"]["risk_level"]["type"], "score");
@@ -327,5 +347,37 @@ mod tests {
         let parsed: DecisionResponse = serde_json::from_str(raw).expect("parse response");
         assert_eq!(parsed.usage.as_ref().unwrap().total_output_tokens, 0);
         assert_eq!(parsed.answers["severity"].top_score_level(), Some(2));
+    }
+
+    #[test]
+    fn comparable_confidence_matches_decision1_definition() {
+        let raw = r#"{
+          "answers": {
+            "is_defect": { "type": "noul", "noul": 0.004, "confidence": 0.996 },
+            "severity": {
+              "type": "score",
+              "score": 1.85,
+              "legend": { "0": "Low", "1": "Medium", "2": "High" },
+              "probabilities": { "0": 0.02, "1": 0.11, "2": 0.87 },
+              "confidence": 0.93
+            },
+            "spread": {
+              "type": "score",
+              "score": 1.5,
+              "legend": { "0": "Low", "1": "Medium", "2": "High" },
+              "probabilities": { "0": 0.5, "1": 0.0, "2": 0.5 },
+              "confidence": 0.12
+            }
+          }
+        }"#;
+
+        let parsed: DecisionResponse = serde_json::from_str(raw).expect("parse response");
+
+        // Decision 2는 noul 확률이 [0, 1] 전 구간을 쓸 수 있습니다.
+        assert_eq!(parsed.answers["is_defect"].comparable_confidence(), 0.996);
+        assert_eq!(parsed.answers["severity"].comparable_confidence(), 0.87);
+        // 단계가 양끝으로 갈릴 때는 spread-aware confidence(0.12)와 크게 다릅니다.
+        assert_eq!(parsed.answers["spread"].comparable_confidence(), 0.5);
+        assert_eq!(parsed.answers["spread"].confidence(), 0.12);
     }
 }

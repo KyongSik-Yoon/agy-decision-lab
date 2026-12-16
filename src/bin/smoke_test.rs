@@ -81,7 +81,10 @@ diff --git a/src/db.rs b/src/db.rs
 
     let req = DecisionRequest::new(DecisionInput::Text(sample_diff.to_string()), questions);
     req.validate()?;
-    println!("[2/3] POST /v1beta/decisions 요청 스키마(noul + choice + score) 검증 완료");
+    println!(
+        "[2/3] POST /v1beta/decisions 요청 스키마(noul + choice + score) 검증 완료 (기본 모델: {})",
+        agy_decision_lab::types::DEFAULT_DECISION_MODEL
+    );
 
     if cli.offline {
         println!("[3/3] --offline 모드: 실제 네트워크 호출을 건너뛰고 로컬 검증을 마쳤습니다.");
@@ -101,8 +104,8 @@ diff --git a/src/db.rs b/src/db.rs
 
     if let Some(Answer::Noul { noul, .. }) = outcome.response.answers.get("contains_secret") {
         ensure!(
-            (0.01..=0.99).contains(noul),
-            "noul 확률값이 공식 범위(0.01~0.99)를 벗어났습니다: {noul}"
+            (0.0..=1.0).contains(noul),
+            "noul 확률값이 공식 범위(0.0~1.0)를 벗어났습니다: {noul}"
         );
     }
 

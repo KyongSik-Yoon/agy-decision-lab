@@ -259,13 +259,13 @@ pub fn resolve_routing_answers(
         other => bail!("예상치 못한 task_tier 응답 형식: {other:?}"),
     };
 
+    // `score` confidence는 Decision 2에서 spread-aware로 바뀌었으므로, 하위 라우터의 확신도
+    // 가드가 모델 버전에 따라 흔들리지 않도록 Decision 1 정의(max(단계 확률))를 사용합니다.
     let (complexity_score, complexity_confidence, top_level) = match answers.get("reasoning_effort")
     {
-        Some(
-            ans @ Answer::Score {
-                score, confidence, ..
-            },
-        ) => (*score, *confidence, ans.top_score_level().unwrap_or(1)),
+        Some(ans @ Answer::Score { score, .. }) => {
+            (*score, ans.comparable_confidence(), ans.top_score_level().unwrap_or(1))
+        }
         other => bail!("예상치 못한 reasoning_effort 응답 형식: {other:?}"),
     };
 

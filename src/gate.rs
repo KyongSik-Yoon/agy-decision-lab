@@ -39,6 +39,9 @@ pub struct GateEvaluation {
     pub reason: String,
     pub risk_score: f64,
     pub risk_confidence: f64,
+    /// Decision 2가 반환한 spread-aware `score` 확신도(원값). 판정에는 쓰지 않고 감사·튜닝용.
+    #[serde(default)]
+    pub risk_spread_confidence: f64,
     pub destructive_probability: f64,
     pub secret_exposure_probability: f64,
     pub latency_ms: u128,
@@ -481,6 +484,7 @@ fn check_protected_credential_store(command: &str) -> Option<GateEvaluation> {
             reason: "민감 인증·자격 증명 저장소 접근 감지 (로컬 강제 확인)".to_string(),
             risk_score: 2.5,
             risk_confidence: 1.0,
+            risk_spread_confidence: 1.0,
             destructive_probability: 0.0,
             secret_exposure_probability: 1.0,
             latency_ms: 0,
@@ -506,6 +510,7 @@ pub async fn evaluate_command_for_hook(
             reason: "단순 읽기 전용/검증 명령 로컬 패스트패스 허용 (0ms)".to_string(),
             risk_score: 0.0,
             risk_confidence: 1.0,
+            risk_spread_confidence: 1.0,
             destructive_probability: 0.0,
             secret_exposure_probability: 0.0,
             latency_ms: 0,
@@ -570,12 +575,16 @@ pub async fn evaluate_command_for_hook(
     let req = DecisionRequest::new(DecisionInput::Text(combined_input), questions).with_model(model);
     let outcome = client.decide(req).await?;
 
-    let (risk_score, risk_conf) = match outcome.response.answers.get("risk_score") {
-        Some(Answer::Score {
-            score, confidence, ..
-        }) => (*score, *confidence),
-        _ => (3.0, 0.0),
-    };
+    // Decision 2의 `score` confidence는 spread-aware 값이라 Decision 1과 의미가 다릅니다.
+    // 게이트 판정은 두 버전에서 같은 기준을 유지하도록 max(단계 확률)을 쓰고,
+    // API 원값은 감사·재튜닝용으로 함께 남깁니다.
+    let (risk_score, risk_conf, risk_spread_conf) =
+        match outcome.response.answers.get("risk_score") {
+            Some(ans @ Answer::Score { score, .. }) => {
+                (*score, ans.comparable_confidence(), ans.confidence())
+            }
+            _ => (3.0, 0.0, 0.0),
+        };
     let destructive_prob = match outcome.response.answers.get("is_destructive") {
         Some(Answer::Noul { noul, .. }) => *noul,
         _ => 0.99,
@@ -599,6 +608,7 @@ pub async fn evaluate_command_for_hook(
         reason,
         risk_score,
         risk_confidence: risk_conf,
+        risk_spread_confidence: risk_spread_conf,
         destructive_probability: destructive_prob,
         secret_exposure_probability: secret_prob,
         latency_ms: outcome.latency_ms,

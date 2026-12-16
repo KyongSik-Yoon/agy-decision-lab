@@ -1,5 +1,6 @@
 # Gemini Decisions API (noul) 다중 규칙 체크리스트
-# 작성 원칙: 모든 instructions는 긍정문("Does the input...")으로 작성하며, 응답 확률 범위는 0.01~0.99입니다.
+# 작성 원칙: 모든 instructions는 긍정문("Does the input...")으로 작성하며, 응답 확률 범위는 0.0~1.0입니다.
+# 임계값은 Decision 1 기준으로 튜닝된 값이므로, Decision 2 전환 후에는 실제 트래픽으로 재캘리브레이션을 권장합니다.
 default_threshold: 0.72
 
 rules:
