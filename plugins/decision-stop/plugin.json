@@ -1,7 +1,7 @@
 {
   "name": "decision-stop",
-  "version": "0.2.0",
-  "description": "Gemini Decision 1 기반 Stop 완료 체크리스트 검증기 (백그라운드 대기·읽기 전용 턴 0ms 패스스루 및 파일별 증분 diff 스캔)",
+  "version": "0.3.0",
+  "description": "Gemini Decision 2 기반 Stop 완료 체크리스트 검증기 (백그라운드 대기·읽기 전용 턴 0ms 패스스루 및 파일별 증분 diff 스캔)",
   "author": "sam",
   "logo": "assets/logo.svg"
 }
